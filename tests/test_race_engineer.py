@@ -1,9 +1,10 @@
 import io
 import json
+import sqlite3
 import tempfile
-from threading import Thread
 import unittest
 from pathlib import Path
+from threading import Thread
 from unittest.mock import patch
 
 from i_mechanic import coach
@@ -66,7 +67,7 @@ class StorageAndServiceTests(unittest.TestCase):
                 try:
                     session = repository.create_session(project["id"], "run.ld", "feedback")
                     self.assertEqual(repository.get_session(session["id"])["feedback"], "feedback")
-                except Exception as exc:
+                except (sqlite3.Error, OSError) as exc:
                     errors.append(exc)
 
             thread = Thread(target=worker)
@@ -100,6 +101,22 @@ class StorageAndServiceTests(unittest.TestCase):
             context = build_project_context(repository, project, message_limit=1)
             self.assertEqual(len(context["recent_messages"]), 1)
 
+    def test_compact_brief_keeps_lap_comparison_context(self):
+        from i_mechanic.services import _compact_brief
+
+        brief = {
+            "file": "race.ld",
+            "lap_count": 7,
+            "best_lap": {"number": 5, "duration_s": 141.762},
+            "laps": [{"number": 5, "duration_s": 141.762, "complete": True, "delta_to_best_s": 0.0}],
+        }
+
+        compact = _compact_brief(brief)
+
+        self.assertEqual(compact["lap_count"], 7)
+        self.assertEqual(compact["best_lap"]["number"], 5)
+        self.assertEqual(compact["laps"][0]["delta_to_best_s"], 0.0)
+
     def test_project_context_bounds_long_text(self):
         with tempfile.TemporaryDirectory() as folder, Repository(Path(folder) / "context.sqlite3") as repository:
             project = repository.create_project("Bounded context")
@@ -108,6 +125,26 @@ class StorageAndServiceTests(unittest.TestCase):
             context = build_project_context(repository, project)
             self.assertLessEqual(len(context["recent_sessions"][0]["feedback"]), 1203)
             self.assertLessEqual(len(context["recent_messages"][0]["content"]), 1203)
+
+    def test_repository_reports_unwritable_database_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            readonly_folder = Path(folder) / "readonly"
+            readonly_folder.mkdir()
+            with (
+                patch.object(Path, "touch", side_effect=PermissionError("denied")),
+                self.assertRaisesRegex(RuntimeError, "Cannot write I, Mechanic database folder"),
+            ):
+                Repository(readonly_folder / "i_mechanic.sqlite3")
+
+    def test_temp_smoke_local_app_data_is_not_used_for_real_database(self):
+        from i_mechanic.storage import default_database_path
+
+        smoke_root = str(Path(tempfile.gettempdir()) / "imechanic-smoke-test")
+        with patch.dict("os.environ", {"LOCALAPPDATA": smoke_root}):
+            path = default_database_path()
+
+        self.assertNotIn("imechanic-smoke", str(path).lower())
+        self.assertNotIn("\\temp\\", str(path).lower())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install project and development tools
+        run: python -m pip install -e ".[dev]"
+      - name: Run tests
+        run: python -m unittest discover -s tests -p "test_*.py"
+      - name: Lint P0 modules
+        run: ruff check i_mechanic/coach.py i_mechanic/ai i_mechanic/analysis i_mechanic/telemetry tests/test_telemetry_adapter.py tests/test_telemetry_analysis.py tests/test_real_acc_parity.py

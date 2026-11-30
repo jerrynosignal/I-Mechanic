@@ -610,6 +610,18 @@ class RaceEngineerWindow(QMainWindow):
         if inputs:
             tyres_lines.extend(("", "DRIVER INPUTS"))
             tyres_lines.extend(f"{key.replace('_', ' ').title():<30} {value}" for key, value in inputs.items())
+        if brief.get("laps"):
+            tyres_lines.extend(("", "LAPS"))
+            for lap in brief["laps"]:
+                duration = lap.get("duration_s")
+                delta = lap.get("delta_to_best_s")
+                state = "COMPLETE" if lap.get("complete") else "PARTIAL"
+                delta_text = f"  +{delta:.3f}s" if delta is not None and delta > 0 else ("  BEST" if delta == 0 else "")
+                tyres_lines.append(
+                    f"Lap {lap['number']:>2}  {duration:.3f}s{delta_text}  {state}"
+                    if duration is not None
+                    else f"Lap {lap['number']:>2}  —  {state}"
+                )
         self.summary_view.setPlainText("\n".join(tyres_lines))
 
     def _render_assessment(self, assessment):

@@ -136,6 +136,9 @@ def _compact_brief(brief: dict[str, Any] | None) -> dict[str, Any] | None:
         "electronics": brief.get("electronics"),
         "wheel_slip": brief.get("wheel_slip"),
         "balance_proxy": brief.get("balance_proxy"),
+        "lap_count": brief.get("lap_count"),
+        "best_lap": brief.get("best_lap"),
+        "laps": brief.get("laps", [])[:12],
     }
 
 

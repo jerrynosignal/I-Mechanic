@@ -5,8 +5,8 @@ import json
 import os
 import sqlite3
 import threading
-from functools import wraps
 from datetime import datetime, timezone
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
@@ -14,10 +14,33 @@ SCHEMA_VERSION = 1
 
 
 def default_database_path() -> Path:
-    """Return the per-user database path without creating it yet."""
+    """Return a writable per-user database path, honoring an explicit override."""
+    override = os.environ.get("I_MECHANIC_DATABASE_PATH")
+    if override:
+        return Path(override).expanduser()
+
     local_app_data = os.environ.get("LOCALAPPDATA")
-    root = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
-    return root / "I Mechanic" / "i_mechanic.sqlite3"
+    candidates = []
+    if local_app_data:
+        root = Path(local_app_data)
+        if "Temp" not in root.parts and not root.name.lower().startswith("imechanic-smoke"):
+            candidates.append(root / "I Mechanic" / "i_mechanic.sqlite3")
+    candidates.extend([
+        Path.home() / "AppData" / "Local" / "I Mechanic" / "i_mechanic.sqlite3",
+        Path.home() / "AppData" / "Roaming" / "I Mechanic" / "i_mechanic.sqlite3",
+        Path.home() / "Documents" / "I Mechanic" / "i_mechanic.sqlite3",
+    ])
+
+    for candidate in candidates:
+        try:
+            candidate.parent.mkdir(parents=True, exist_ok=True)
+            probe = candidate.parent / ".i-mechanic-write-probe"
+            probe.touch()
+            probe.unlink()
+            return candidate
+        except OSError:
+            continue
+    return candidates[-1]
 
 
 def _now() -> str:
@@ -46,9 +69,18 @@ class Repository:
 
     def __init__(self, database_path: str | Path | None = None):
         self.database_path = Path(database_path) if database_path else default_database_path()
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self.database_path.parent.mkdir(parents=True, exist_ok=True)
+            probe = self.database_path.parent / ".i-mechanic-write-probe"
+            probe.touch()
+            probe.unlink()
+        except OSError as exc:
+            raise RuntimeError(f"Cannot write I, Mechanic database folder: {self.database_path.parent}: {exc}") from exc
         self._lock = threading.RLock()
-        self.connection = sqlite3.connect(self.database_path, check_same_thread=False)
+        try:
+            self.connection = sqlite3.connect(self.database_path, check_same_thread=False)
+        except sqlite3.Error as exc:
+            raise RuntimeError(f"Cannot open I, Mechanic database: {self.database_path}: {exc}") from exc
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self._initialize()
